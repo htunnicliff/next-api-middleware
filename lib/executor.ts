@@ -76,31 +76,47 @@ export class Executor {
   async run(): Promise<void> {
     try {
       const cleanupPromise = controlledPromise();
+      let middlewareFailed = false;
+      let returned = false;
+      let nextCalled = false;
 
       // Call the current function
       this.result = this.currentFn(this.req, this.res, (error?: any) => {
+        nextCalled = true;
         cleanupPromise.resolve();
 
-        // Look for errors from synchronous middleware
         if (error) {
-          // Throw errors to be caught in the try/catch block
-          throw error;
+          // Never execute the rest of the queue after `next(error)`
+          middlewareFailed = true;
+          this.fail(error);
+
+          // Throw to stop synchronous and async middleware. Callback-style
+          // middleware that already returned has nothing left to catch it.
+          if (!returned || isPromise(this.result)) {
+            throw error;
+          }
         }
 
         // Return teardown promise to "pause" async middleware
         return this.teardownPromise.promise;
       });
 
-      let asyncMiddlewareFailed = false;
+      returned = true;
 
       // Add handlers to async middleware, if available
       if (isPromise(this.result)) {
         this.result.then(
           () => {
-            this.succeed();
+            if (nextCalled) {
+              this.succeed();
+            } else {
+              // `next` may still be called later (e.g. express-jwt), so
+              // treat this like callback-style middleware from now on
+              this.result = undefined;
+            }
           },
           (err) => {
-            asyncMiddlewareFailed = true;
+            middlewareFailed = true;
             cleanupPromise.resolve();
             this.fail(err);
           }
@@ -111,7 +127,7 @@ export class Executor {
 
       // Use a microtask to give async middleware a chance to fail
       queueMicrotask(() => {
-        if (!asyncMiddlewareFailed) {
+        if (!middlewareFailed) {
           // Things look good so far – execute the rest of the queue
           this.runRemaining();
         }

@@ -37,9 +37,12 @@
     "@swc/jest": "^0.2.24",
     "@types/jest": "^26.0.24",
     "@types/node": "^16.18.10",
+    "cors": "^2.8.5",
+    "express-jwt": "^8.5.1",
     "jest": "^27.5.1",
     "jest-extended": "^0.11.5",
     "jest-ts-webcompat-resolver": "^1.0.0",
+    "jsonwebtoken": "^9.0.0",
     "next": "^12.3.4",
     "tsup": "^6.5.0",
     "typescript": "^4.9.4"
