@@ -157,7 +157,7 @@ describe("makeMiddlewareExecutor", () => {
 
       const handler = jest.fn(async (_, __) => {});
 
-      expect(
+      await expect(
         callExecutor(
           makeMiddlewareExecutor([cb1, a1, cb2, cbFailing, a2, cb3, a3])(
             handler
@@ -194,7 +194,7 @@ describe("makeMiddlewareExecutor", () => {
 
       const handler = jest.fn(async (_, __) => {});
 
-      expect(
+      await expect(
         callExecutor(
           makeMiddlewareExecutor([cb1, a1, cb2, aFailing, a2, cb3, a3])(handler)
         )
@@ -223,7 +223,7 @@ describe("makeMiddlewareExecutor", () => {
 
       const handler = jest.fn(async (_, __) => {});
 
-      expect(
+      await expect(
         callExecutor(makeMiddlewareExecutor([a1, a2, aFailing, a3])(handler))
       ).toReject();
 
@@ -268,6 +268,102 @@ describe("makeMiddlewareExecutor", () => {
       expect(aFailing).toHaveBeenCalledAfter(a3);
       expect(handler).not.toBeCalled();
       expect(caughtError).toBeCalled();
+    });
+
+    it.each<[string, any]>([
+      [
+        "callback-style middleware calls it asynchronously",
+        (_req: any, _res: any, next: any) => {
+          setTimeout(() => next(new Error("Denied")), 5);
+        },
+      ],
+      [
+        "a rejected promise is passed along with `catch(next)`",
+        (_req: any, _res: any, next: any) => {
+          Promise.reject(new Error("Denied")).catch(next);
+        },
+      ],
+      [
+        "async middleware has already resolved",
+        async (_req: any, _res: any, next: any) => {
+          setTimeout(() => next(new Error("Denied")), 5);
+        },
+      ],
+      [
+        "async middleware doesn't await it",
+        async (_req: any, _res: any, next: any) => {
+          next(new Error("Denied"));
+        },
+      ],
+      [
+        "it is called again right after `next()`",
+        (_req: any, _res: any, next: any) => {
+          next();
+          next(new Error("Denied"));
+        },
+      ],
+    ])(
+      "does not execute the handler after `next(error)` when %s",
+      async (_name, middleware) => {
+        const later = jest.fn(async (_req, _res, next) => {
+          await next();
+        });
+        const handler = jest.fn();
+        const caughtError = jest.fn();
+
+        await callExecutor(
+          makeMiddlewareExecutor([
+            async (_req, _res, next) => {
+              try {
+                await next();
+              } catch (err) {
+                caughtError(err);
+              }
+            },
+            middleware,
+            later,
+          ])(handler)
+        );
+
+        // Wait to be sure that nothing else is executed later
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        expect(caughtError).toHaveBeenCalledTimes(1);
+        expect(caughtError).toHaveBeenCalledWith(new Error("Denied"));
+        expect(later).not.toHaveBeenCalled();
+        expect(handler).not.toHaveBeenCalled();
+      }
+    );
+
+    it("does not execute the handler when async middleware fails shortly after calling `next`", async () => {
+      const handler = jest.fn();
+
+      await expect(
+        callExecutor(
+          makeMiddlewareExecutor([
+            async (_req, _res, next) => {
+              next();
+              await Promise.reject(new Error("Failed"));
+            },
+          ])(handler)
+        )
+      ).rejects.toThrow("Failed");
+
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("rejects when the handler fails after async middleware resolved before calling `next`", async () => {
+      await expect(
+        callExecutor(
+          makeMiddlewareExecutor([
+            async (_req, _res, next) => {
+              setTimeout(next, 5);
+            },
+          ])(async () => {
+            throw new Error("Failed");
+          })
+        )
+      ).rejects.toThrow("Failed");
     });
   });
 });
