@@ -6,7 +6,14 @@ export function isValidMiddleware(
 ): input is Middleware {
   const valid = typeof input === "function" && input.length === 3;
   if (!valid && throwOnFailure) {
-    throw new Error("Invalid middleware");
+    const received =
+      typeof input === "function"
+        ? `a function with ${input.length}`
+        : typeof input;
+
+    throw new Error(
+      `Invalid middleware: expected a function with 3 parameters (req, res, next), received ${received}`
+    );
   }
   return valid;
 }

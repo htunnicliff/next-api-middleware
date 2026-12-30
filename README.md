@@ -302,6 +302,8 @@ type Middleware<Request = NextApiRequest, Response = NextApiResponse> = (
 
 Callback-style middleware, such as [`cors`](https://github.com/expressjs/cors), is also supported. It can skip the remaining middleware and API route handler by calling `next(error)`, or by ending the response without calling `next`.
 
+Middleware functions must always declare all three parameters, even if `next` is unused. This catches mistakes such as passing `cors` instead of `cors()`.
+
 ## Alternatives
 
 - [next-connect](https://github.com/hoangvvo/next-connect)
