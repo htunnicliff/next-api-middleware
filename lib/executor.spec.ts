@@ -1,3 +1,4 @@
+import { EventEmitter } from "events";
 import "jest-extended";
 import { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
 import { Middleware } from "./types";
@@ -364,6 +365,88 @@ describe("makeMiddlewareExecutor", () => {
           })
         )
       ).rejects.toThrow("Failed");
+    });
+
+    it("rejects when the handler throws a falsy value", async () => {
+      const promise = callExecutor(
+        makeMiddlewareExecutor([
+          async (_req, _res, next) => {
+            await next();
+          },
+        ])(async () => {
+          throw undefined;
+        })
+      );
+
+      await expect(promise).rejects.toBeUndefined();
+    });
+  });
+
+  describe("Ending the response without calling `next`", () => {
+    function mockResponse() {
+      return Object.assign(new EventEmitter(), {
+        writableEnded: false,
+        end(this: any) {
+          this.writableEnded = true;
+          setTimeout(() => this.emit("close"), 1);
+        },
+      }) as unknown as NextApiResponse;
+    }
+
+    it.each<[string, Middleware]>([
+      ["async", async (_req, res, _next) => void res.end()],
+      ["callback-style", (_req, res, _next) => void res.end()],
+      [
+        "delayed callback-style",
+        (_req, res, _next) => void setTimeout(() => res.end(), 5),
+      ],
+    ])(
+      "runs earlier teardowns when %s middleware ends the response",
+      async (_name, middleware) => {
+        const teardown = jest.fn();
+        const handler = jest.fn();
+
+        await makeMiddlewareExecutor([
+          async (_req, _res, next) => {
+            await next();
+            teardown();
+          },
+          middleware,
+        ])(handler)({} as NextApiRequest, mockResponse());
+
+        expect(teardown).toHaveBeenCalledTimes(1);
+        expect(handler).not.toHaveBeenCalled();
+      }
+    );
+
+    it("keeps waiting for `next` when the client disconnects", async () => {
+      const handler = jest.fn();
+
+      await makeMiddlewareExecutor([
+        (_req, res, next) => {
+          setTimeout(() => {
+            res.emit("close");
+            setTimeout(next, 5);
+          }, 1);
+        },
+      ])(handler)({} as NextApiRequest, mockResponse());
+
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't leave listeners on the response", async () => {
+      const res = mockResponse();
+      const handler = jest.fn(() => {
+        expect(res.listenerCount("close")).toBe(0);
+      });
+
+      await makeMiddlewareExecutor(
+        new Array(20).fill((_req: any, _res: any, next: any) => {
+          setTimeout(next, 0);
+        })
+      )(handler)({} as NextApiRequest, res);
+
+      expect(handler).toHaveBeenCalledTimes(1);
     });
   });
 });

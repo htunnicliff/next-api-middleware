@@ -3,8 +3,8 @@ import type { NextApiRequest, NextApiResponse } from "next";
 export type Middleware<Request = NextApiRequest, Response = NextApiResponse> = (
   req: Request,
   res: Response,
-  next: () => Promise<void>
-) => Promise<void>;
+  next: (error?: any) => Promise<void>
+) => void | Promise<void>;
 
 export type LabeledMiddleware<
   Request = NextApiRequest,
