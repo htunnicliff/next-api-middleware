@@ -15,9 +15,6 @@
    <a aria-label="tests" href="https://github.com/htunnicliff/next-api-middleware/actions?query=workflow%3ATest">
     <img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/htunnicliff/next-api-middleware/main.yaml?label=Tests">
   </a>
-  <a aria-label="coverage" href="https://codecov.io/gh/htunnicliff/next-api-middleware/">
-    <img alt="Codecov" src="https://img.shields.io/codecov/c/github/htunnicliff/next-api-middleware?&&token=XI7G8L08TY">
-  </a>
 </p>
 
 ## Introduction
