@@ -45,7 +45,7 @@ This library attempts to provide minimal, clean, composable middleware patterns 
 ```ts
 import { label, Middleware } from "next-api-middleware";
 import * as Sentry from "@sentry/nextjs";
-import nanoid from "nanoid";
+import { nanoid } from "nanoid";
 
 // 1 – Create middleware functions
 
@@ -63,11 +63,11 @@ const captureErrors: Middleware = async (req, res, next) => {
 };
 
 const addRequestId: Middleware = async (req, res, next) => {
+  // Apply header (this must happen before the response is sent)
+  res.setHeader("X-Response-ID", nanoid());
+
   // Let remaining middleware and API route execute
   await next();
-
-  // Apply header
-  res.setHeader("X-Response-ID", nanoid());
 };
 
 // 2 – Use `label` to assemble all middleware
@@ -131,6 +131,8 @@ The "Setup" phase covers everything that happens before `await next()`. The "Wai
 It is worth noting that although these phases are available to all middleware functions, you don't need to take advantage of them all.
 
 For example, in error catching middleware you might simply wrap `await next()` in a `try / catch` block. On the other hand, you might have request timing middleware that captures a start time during the setup phase, waits, and then captures a finish time in the teardown phase.
+
+> **Note:** API route handlers usually send the response, so headers and status codes should be set _before_ `await next()`. By the teardown phase, it is normally too late to change them.
 
 ## APIs
 
@@ -294,9 +296,15 @@ export const postRequestsOnlyMiddleware = httpMethod("POST");
 type Middleware<Request = NextApiRequest, Response = NextApiResponse> = (
   req: Request,
   res: Response,
-  next: () => Promise<void>
-) => Promise<void>;
+  next: (error?: any) => Promise<void>
+) => void | Promise<void>;
 ```
+
+Callback-style middleware, such as [`cors`](https://github.com/expressjs/cors), is also supported. It can skip the remaining middleware and API route handler by calling `next(error)`, or by ending the response without calling `next`.
+
+Middleware functions must always declare all three parameters, even if `next` is unused. This catches mistakes such as passing `cors` instead of `cors()`.
+
+To run code after `next()`, use an async function and `await next()`. The promise that callback-style middleware receives from `next()` isn't meant to be used.
 
 ## Alternatives
 

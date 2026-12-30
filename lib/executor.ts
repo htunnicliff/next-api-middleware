@@ -47,6 +47,17 @@ export class Executor {
   teardownPromise = controlledPromise();
 
   /**
+   * Whether the `remaining` queue has succeeded or failed
+   */
+  remainingFinished = false;
+
+  /**
+   * Whether async middleware resolved while the `remaining`
+   * queue was still running, because it didn't await `next()`
+   */
+  resolvedEarly = false;
+
+  /**
    * Integer representing the position of the executor in
    * the "stack" of all middleware, starting at `1`
    */
@@ -79,13 +90,47 @@ export class Executor {
       let middlewareFailed = false;
       let returned = false;
       let nextCalled = false;
+      let responseEnded = false;
+
+      // Earlier middleware may respond first and continue in the background,
+      // which says nothing about whether this middleware will call `next`
+      const alreadyEnded = this.res.writableEnded;
+
+      // Callback-style middleware may end the response without calling
+      // `next`, in which case there is nothing left to wait for
+      const finishIfEnded = () => {
+        if (!alreadyEnded && this.res.writableEnded && !nextCalled) {
+          responseEnded = true;
+          cleanupPromise.resolve();
+          this.succeed();
+        }
+      };
+
+      const waitForNextOrEnd = () => {
+        finishIfEnded();
+        if (!nextCalled && !responseEnded) {
+          // Mocked responses may lack event methods
+          this.res.once?.("close", finishIfEnded);
+        }
+      };
 
       // Call the current function
       this.result = this.currentFn(this.req, this.res, (error?: any) => {
         nextCalled = true;
+        this.res.off?.("close", finishIfEnded);
         cleanupPromise.resolve();
 
         if (error) {
+          if (responseEnded) {
+            // Earlier middleware has already finished, so there is nothing
+            // left that could handle this error
+            console.error(
+              "next-api-middleware: next(error) was called after the response ended",
+              error
+            );
+            return this.teardownPromise.promise;
+          }
+
           // Never execute the rest of the queue after `next(error)`
           middlewareFailed = true;
           this.fail(error);
@@ -108,11 +153,17 @@ export class Executor {
         this.result.then(
           () => {
             if (nextCalled) {
-              this.succeed();
+              if (this.remainingFinished || this.res.writableEnded) {
+                this.succeed();
+              } else {
+                // `next()` wasn't awaited, so `finish` settles this instead
+                this.resolvedEarly = true;
+              }
             } else {
               // `next` may still be called later (e.g. express-jwt), so
               // treat this like callback-style middleware from now on
               this.result = undefined;
+              waitForNextOrEnd();
             }
           },
           (err) => {
@@ -121,13 +172,15 @@ export class Executor {
             this.fail(err);
           }
         );
+      } else {
+        waitForNextOrEnd();
       }
 
       await cleanupPromise.promise;
 
       // Use a microtask to give async middleware a chance to fail
       queueMicrotask(() => {
-        if (!middlewareFailed) {
+        if (!middlewareFailed && !responseEnded) {
           // Things look good so far – execute the rest of the queue
           this.runRemaining();
         }
@@ -165,7 +218,8 @@ export class Executor {
       // The remaining queue is now empty
       this.finish();
     } catch (err) {
-      this.finish(err);
+      // Wrapped so that falsy errors are still treated as failures
+      this.finish({ error: err });
     }
   }
 
@@ -175,21 +229,34 @@ export class Executor {
    * middleware is async), or resolving the internal
    * promise as a success.
    */
-  finish(error?: any) {
+  finish(failure?: { error: any }) {
+    this.remainingFinished = true;
+
+    if (this.resolvedEarly) {
+      if (failure) {
+        this.fail(failure.error);
+
+        // The error is handled by `fail`, even if nothing awaits `next()`
+        this.teardownPromise.promise.catch(() => {});
+      } else {
+        this.succeed();
+      }
+    }
+
     if (isPromise(this.result)) {
       // Current middleware is async
-      if (error) {
+      if (failure) {
         // Let the result have a chance to handle the error
-        this.teardownPromise.reject(error);
+        this.teardownPromise.reject(failure.error);
       } else {
         // Let the result continue its teardown
         this.teardownPromise.resolve();
       }
     } else {
       // Current middleware is synchronous
-      if (error) {
+      if (failure) {
         // Synchronous middleware cannot handle errors, trigger a failure
-        this.fail(error);
+        this.fail(failure.error);
       } else {
         // Synchronous middleware has no teardown phase, trigger a success
         this.succeed();

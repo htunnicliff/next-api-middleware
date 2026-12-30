@@ -23,4 +23,11 @@ describe("isValidMiddleware", () => {
       "Invalid middleware"
     );
   });
+
+  it("explains what was expected", () => {
+    expect(() => isValidMiddleware((_req: any, _res: any) => {}, true)).toThrow(
+      "expected a function with 3 parameters (req, res, next), received a function with 2"
+    );
+    expect(() => isValidMiddleware("cors", true)).toThrow("received string");
+  });
 });

@@ -19,15 +19,15 @@ export const addRequestUUID: Middleware = async (req, res, next) => {
 Middleware that does work before _and_ after a request:
 
 ```ts
-export const addRequestTiming = async (req, res, next) => {
-  // Set a custom header before other middleware and the route handler
-  res.setHeader("X-Timing-Start", new Date().getTime());
+export const addRequestTiming: Middleware = async (req, res, next) => {
+  const start = Date.now();
 
   // Execute the remaining middleware
   await next();
 
-  // Set a custom header
-  res.setHeader("X-Timing-End", new Date().getTime());
+  // The response has usually been sent by now, so it is
+  // too late to set headers
+  console.log(`${req.method} ${req.url} took ${Date.now() - start}ms`);
 };
 ```
 

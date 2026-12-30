@@ -2,7 +2,7 @@
 export default {
   clearMocks: true,
   collectCoverage: true,
-  collectCoverageFrom: ["lib/**", "!lib/index.ts", "!lib/types.ts"],
+  collectCoverageFrom: ["lib/**", "!lib/index.ts", "!lib/types.ts", "!lib/types.check.ts"],
   coverageDirectory: "coverage",
   coverageProvider: "v8",
   coverageReporters: ["text", "json"],
