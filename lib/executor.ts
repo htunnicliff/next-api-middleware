@@ -92,10 +92,14 @@ export class Executor {
       let nextCalled = false;
       let responseEnded = false;
 
+      // Earlier middleware may respond first and continue in the background,
+      // which says nothing about whether this middleware will call `next`
+      const alreadyEnded = this.res.writableEnded;
+
       // Callback-style middleware may end the response without calling
       // `next`, in which case there is nothing left to wait for
       const finishIfEnded = () => {
-        if (this.res.writableEnded && !nextCalled) {
+        if (!alreadyEnded && this.res.writableEnded && !nextCalled) {
           responseEnded = true;
           cleanupPromise.resolve();
           this.succeed();

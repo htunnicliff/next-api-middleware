@@ -304,6 +304,8 @@ Callback-style middleware, such as [`cors`](https://github.com/expressjs/cors), 
 
 Middleware functions must always declare all three parameters, even if `next` is unused. This catches mistakes such as passing `cors` instead of `cors()`.
 
+To run code after `next()`, use an async function and `await next()`. The promise that callback-style middleware receives from `next()` isn't meant to be used.
+
 ## Alternatives
 
 - [next-connect](https://github.com/hoangvvo/next-connect)

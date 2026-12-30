@@ -470,6 +470,61 @@ describe("makeMiddlewareExecutor", () => {
     });
   });
 
+  describe("When earlier middleware already ended the response", () => {
+    // Responds right away, then lets the rest continue in the background
+    const acknowledge: Middleware = async (_req, res, next) => {
+      res.end();
+      await next();
+    };
+
+    const endedResponse = () => {
+      const res = Object.assign(new EventEmitter(), {
+        writableEnded: false,
+        end(this: any) {
+          this.writableEnded = true;
+          setTimeout(() => this.emit("close"), 1);
+        },
+      });
+      return res as unknown as NextApiResponse;
+    };
+
+    it("still executes the handler when `next` is called later", async () => {
+      const handler = jest.fn();
+
+      await makeMiddlewareExecutor([
+        acknowledge,
+        (_req, _res, next) => {
+          setTimeout(next, 10);
+        },
+      ])(handler)({} as NextApiRequest, endedResponse());
+
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it("still passes late errors to earlier middleware", async () => {
+      const error = new Error("Denied");
+      const caughtError = jest.fn();
+      const handler = jest.fn();
+
+      await makeMiddlewareExecutor([
+        async (_req, _res, next) => {
+          try {
+            await next();
+          } catch (err) {
+            caughtError(err);
+          }
+        },
+        acknowledge,
+        (_req, _res, next) => {
+          setTimeout(() => next(error), 10);
+        },
+      ])(handler)({} as NextApiRequest, endedResponse());
+
+      expect(caughtError).toHaveBeenCalledWith(error);
+      expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Calling `next` without awaiting it", () => {
     const wait = (ms: number) =>
       new Promise((resolve) => setTimeout(resolve, ms));
